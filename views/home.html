@@ -1,47 +1,145 @@
+
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Home</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bulma/1.0.2/css/bulma.min.css">
+    <title>Live Location Tracker</title>
+
+    <link rel="stylesheet"
+        href="https://cdnjs.cloudflare.com/ajax/libs/bulma/1.0.2/css/bulma.min.css">
+
+    <link rel="stylesheet"
+        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 </head>
 
 <body>
+
     <header class="has-background-black p-3 has-text-centered">
-        <h1 class="title is-4 mb-2">Live Location Tracker</h1>
-        <a href="http://deepesh.netlify.app/" class="is-block mb-2">Created by deepesh</a>
-        <p class="is-block">Send to Target: <code>{{ global.remoteURL }}/aqi-demo</code></p>
+        <h1 class="title is-4 mb-2 has-text-white">
+            Live Location Tracker
+        </h1>
+
+        <a href="http://deepesh.netlify.app/" class="is-block mb-2">
+            Created by deepesh
+        </a>
+
+        <p class="is-block has-text-white">
+            Send to Target: <code>{{ global.remoteURL }}/aqi-demo</code>
+        </p>
     </header>
 
-    <section id="tar-content" class="container is-widescreen p-2 is-flex is-flex-direction-column is-gap-1">
+    <section id="tar-content"
+        class="container is-widescreen p-2 is-flex is-flex-direction-column is-gap-2">
+
         <h1 class="title is-5">Targets</h1>
 
         {{ for(value, key in TARGETS) }}
-        <a href="/map?id={{ key }}" class="button is-fullwidth">
-            {{ key }}
-        </a>
+        <div class="is-flex is-gap-2 session-item">
+
+            <a href="/map?id={{ key }}"
+                class="button is-fullwidth">
+                {{ key }}
+            </a>
+
+            <button class="button is-danger delete-session"
+                data-id="{{ key }}"
+                title="Delete session"
+                aria-label="Delete session">
+
+                <span class="icon">
+                    <i class="fas fa-trash"></i>
+                </span>
+
+            </button>
+
+        </div>
         {{/}}
+
     </section>
 
     <script src="https://cdn.jsdelivr.net/npm/socket.io@4.8.1/client-dist/socket.io.min.js"></script>
+
     <script>
-        const content = document.querySelector("#tar-content")
+        const content = document.querySelector("#tar-content");
+
         const socket = io("", {
             secure: true,
             path: "/socket.io",
-            transports: ['websocket']
-        })
+            transports: ["websocket"]
+        });
 
+        // Add newly connected sessions
         socket.on("user-connected", newId => {
-            const a = document.createElement('a')
-            a.href = `/map?id=${newId}`
-            a.className = "button is-fullwidth"
-            a.innerText = newId
-            content.appendChild(a)
-        })
-    </script>
-</body>
+            // Avoid duplicate entries
+            if (document.querySelector(`[data-id="${CSS.escape(newId)}"]`)) {
+                return;
+            }
 
+            const wrapper = document.createElement("div");
+            wrapper.className = "is-flex is-gap-2 session-item";
+
+            const link = document.createElement("a");
+            link.href = `/map?id=${encodeURIComponent(newId)}`;
+            link.className = "button is-fullwidth";
+            link.innerText = newId;
+
+            const deleteBtn = document.createElement("button");
+            deleteBtn.className = "button is-danger delete-session";
+            deleteBtn.dataset.id = newId;
+            deleteBtn.title = "Delete session";
+            deleteBtn.setAttribute("aria-label", "Delete session");
+            deleteBtn.innerHTML = `
+                <span class="icon">
+                    <i class="fas fa-trash"></i>
+                </span>
+            `;
+
+            wrapper.appendChild(link);
+            wrapper.appendChild(deleteBtn);
+
+            content.appendChild(wrapper);
+        });
+
+        // Delete session
+        content.addEventListener("click", async (e) => {
+            const btn = e.target.closest(".delete-session");
+
+            if (!btn) return;
+
+            const id = btn.dataset.id;
+
+            if (!confirm(`Are you sure you want to delete session "${id}"?`)) {
+                return;
+            }
+
+            btn.classList.add("is-loading");
+            btn.disabled = true;
+
+            try {
+                const response = await fetch(
+                    `/delete?id=${encodeURIComponent(id)}`,
+                    {
+                        method: "DELETE"
+                    }
+                );
+
+                if (!response.ok) {
+                    throw new Error("Failed to delete session");
+                }
+
+                btn.closest(".session-item").remove();
+
+            } catch (error) {
+                console.error(error);
+                alert("Could not delete session. Please try again.");
+
+                btn.classList.remove("is-loading");
+                btn.disabled = false;
+            }
+        });
+    </script>
+
+</body>
 </html>
