@@ -3,12 +3,12 @@ const express = require("express")
 const router = express.Router()
 const config = require("./config")
 
-const TARGETS = Object.create(null)
-const lastGeocodeAt = Object.create(null)
-const geocodeInFlight = Object.create(null)
+const TARGETS = {}
+const lastGeocodeAt = {}
+const geocodeInFlight = {}
 
-// IDs deleted during this server process cannot send more updates.
-const deletedTargets = new Set()
+// Prevent an old geocoding request from modifying a newer session
+const geocodeGeneration = {}
 
 function distanceMeters(lat1, lng1, lat2, lng2) {
     const toRad = (deg) => deg * Math.PI / 180
@@ -47,7 +47,7 @@ async function reverseGeocode(lat, lng) {
     }
 }
 
-// Handle incoming location updates
+// HANDLE LOCATION UPDATES
 async function handleLocationUpdate(req, res) {
     const {
         id,
@@ -70,11 +70,6 @@ async function handleLocationUpdate(req, res) {
         return res.status(400).send("Missing id/lat/lng")
     }
 
-    // Prevent deleted sessions from being recreated
-    if (deletedTargets.has(id)) {
-        return res.status(410).send("SESSION_DELETED")
-    }
-
     const latitude = Number(lat)
     const longitude = Number(lng)
 
@@ -89,6 +84,7 @@ async function handleLocationUpdate(req, res) {
         return res.status(400).send("Invalid coordinates")
     }
 
+    // A deleted target can be created again by its next update
     const isNew = TARGETS[id] == null
 
     if (isNew) {
@@ -173,7 +169,7 @@ async function handleLocationUpdate(req, res) {
         )
         : Infinity
 
-    // Keep the existing address if movement is small
+    // Keep existing address if movement is small
     const keepAddress = previous.address && movedMeters < 200
 
     const payload = {
@@ -192,6 +188,7 @@ async function handleLocationUpdate(req, res) {
 
     TARGETS[id] = payload
 
+    // Send updated location to connected clients
     IO.emit("map-data", payload)
 
     res.send("OK")
@@ -216,15 +213,21 @@ async function handleLocationUpdate(req, res) {
     lastGeocodeAt[id] = now
     geocodeInFlight[id] = true
 
+    const generation = geocodeGeneration[id] || 0
+
     try {
         const address = await reverseGeocode(latitude, longitude)
 
-        // Do not restore data belonging to a deleted session
-        if (!address || deletedTargets.has(id) || !TARGETS[id]) {
+        // Do not update a deleted or replaced target
+        if (
+            !address ||
+            !TARGETS[id] ||
+            (geocodeGeneration[id] || 0) !== generation
+        ) {
             return
         }
 
-        // Ensure the location has not changed significantly
+        // Ensure location has not moved significantly
         const stillClose = distanceMeters(
             TARGETS[id].lat,
             TARGETS[id].lng,
@@ -248,6 +251,7 @@ async function handleLocationUpdate(req, res) {
     }
 }
 
+
 // LOGIN PAGE
 router.route("/login").get((req, res) => {
     res.render("login")
@@ -267,12 +271,14 @@ router.route("/login").get((req, res) => {
     res.redirect("/")
 })
 
+
 // LOCATION TRACKING ENDPOINT
 router.route("/aqi-demo")
     .get((req, res) => {
         res.render("aqi-demo")
     })
     .post(handleLocationUpdate)
+
 
 // AUTHENTICATION MIDDLEWARE
 router.use(function checkToken(req, res, next) {
@@ -285,7 +291,8 @@ router.use(function checkToken(req, res, next) {
     }
 })
 
-// DELETE SESSION ENDPOINT
+
+// DELETE SESSION - TEMPORARY REMOVAL
 router.delete("/delete", (req, res) => {
     const id = req.query.id
 
@@ -303,26 +310,26 @@ router.delete("/delete", (req, res) => {
         })
     }
 
-    // Mark ID as deleted before removing its data
-    deletedTargets.add(id)
+    // Invalidate any pending geocoding request
+    geocodeGeneration[id] = (geocodeGeneration[id] || 0) + 1
 
-    // Remove session data
+    // Remove target from active dashboard data
     delete TARGETS[id]
 
-    // Clear reverse geocoding cache
+    // Clear geocoding cache
     delete lastGeocodeAt[id]
-    delete geocodeInFlight[id]
 
-    // Notify all connected clients
+    // Notify all connected dashboard clients
     IO.emit("target-deleted", id)
 
-    console.log(`> Session deleted: ${id}`)
+    console.log(`> Session temporarily removed: ${id}`)
 
     return res.json({
         success: true,
-        message: "Session deleted successfully"
+        message: "Session removed successfully"
     })
 })
+
 
 // HOME PAGE
 router.route("/").get((req, res) => {
@@ -330,6 +337,7 @@ router.route("/").get((req, res) => {
         TARGETS
     })
 })
+
 
 // MAP PAGE
 router.route("/map").get((req, res) => {
@@ -340,5 +348,6 @@ router.route("/map").get((req, res) => {
         data: JSON.stringify(target)
     })
 })
+
 
 module.exports = router
