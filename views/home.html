@@ -5,44 +5,93 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>Live Location Tracker</title>
 
+    <!-- Bulma CSS -->
     <link rel="stylesheet"
         href="https://cdnjs.cloudflare.com/ajax/libs/bulma/1.0.2/css/bulma.min.css">
 
+    <!-- Font Awesome -->
     <link rel="stylesheet"
         href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+
+    <style>
+        body {
+            min-height: 100vh;
+        }
+
+        .session-item {
+            display: flex;
+            gap: 8px;
+        }
+
+        .session-item .session-link {
+            flex: 1;
+        }
+
+        .delete-session {
+            min-width: 45px;
+        }
+
+        .delete-session:hover {
+            background-color: #cc0f35;
+        }
+
+        #empty-message {
+            display: none;
+        }
+    </style>
 </head>
 
 <body>
 
+    <!-- HEADER -->
     <header class="has-background-black p-3 has-text-centered">
+
         <h1 class="title is-4 mb-2 has-text-white">
             Live Location Tracker
         </h1>
 
-        <a href="http://deepesh.netlify.app/" class="is-block mb-2">
+        <a href="http://deepesh.netlify.app/"
+            class="is-block mb-2">
             Created by deepesh
         </a>
 
         <p class="is-block has-text-white">
-            Send to Target: <code>{{ global.remoteURL }}/aqi-demo</code>
+            Send to Target:
+            <code>{{ global.remoteURL }}/aqi-demo</code>
         </p>
+
     </header>
 
+
+    <!-- TARGETS SECTION -->
     <section id="tar-content"
-        class="container is-widescreen p-2 is-flex is-flex-direction-column is-gap-2">
+        class="container is-widescreen p-3 is-flex is-flex-direction-column is-gap-2">
 
-        <h1 class="title is-5">Targets</h1>
+        <h1 class="title is-5 mb-2">
+            Targets
+        </h1>
 
+        <!-- EXISTING TARGETS -->
         {{ for(value, key in TARGETS) }}
-        <div class="is-flex is-gap-2 session-item">
 
+        <div class="session-item" data-session-id="{{ key }}">
+
+            <!-- OPEN MAP BUTTON -->
             <a href="/map?id={{ key }}"
-                class="button is-fullwidth">
-                {{ key }}
+                class="button is-fullwidth session-link">
+
+                <span class="icon">
+                    <i class="fas fa-location-dot"></i>
+                </span>
+
+                <span>{{ key }}</span>
+
             </a>
 
+            <!-- DELETE BUTTON -->
             <button class="button is-danger delete-session"
                 data-id="{{ key }}"
                 title="Delete session"
@@ -55,90 +104,223 @@
             </button>
 
         </div>
+
         {{/}}
+
+
+        <!-- EMPTY MESSAGE -->
+        <p id="empty-message" class="has-text-grey has-text-centered p-4">
+            No active tracking sessions.
+        </p>
 
     </section>
 
+
+    <!-- SOCKET.IO -->
     <script src="https://cdn.jsdelivr.net/npm/socket.io@4.8.1/client-dist/socket.io.min.js"></script>
 
-    <script>
-        const content = document.querySelector("#tar-content");
 
+    <script>
+
+        const content = document.querySelector("#tar-content");
+        const emptyMessage = document.querySelector("#empty-message");
+
+        // SOCKET CONNECTION
         const socket = io("", {
             secure: true,
             path: "/socket.io",
             transports: ["websocket"]
         });
 
-        // Add newly connected sessions
-        socket.on("user-connected", newId => {
-            // Avoid duplicate entries
-            if (document.querySelector(`[data-id="${CSS.escape(newId)}"]`)) {
-                return;
-            }
+
+        // CHECK EMPTY TARGETS
+        function updateEmptyMessage() {
+
+            const sessions = content.querySelectorAll(".session-item");
+
+            emptyMessage.style.display =
+                sessions.length === 0 ? "block" : "none";
+        }
+
+
+        // CREATE SESSION ELEMENT
+        function createSession(id) {
 
             const wrapper = document.createElement("div");
-            wrapper.className = "is-flex is-gap-2 session-item";
 
+            wrapper.className = "session-item";
+            wrapper.dataset.sessionId = id;
+
+            // Map link
             const link = document.createElement("a");
-            link.href = `/map?id=${encodeURIComponent(newId)}`;
-            link.className = "button is-fullwidth";
-            link.innerText = newId;
 
+            link.href = `/map?id=${encodeURIComponent(id)}`;
+            link.className = "button is-fullwidth session-link";
+
+            const locationIcon = document.createElement("span");
+            locationIcon.className = "icon";
+
+            const locationI = document.createElement("i");
+            locationI.className = "fas fa-location-dot";
+
+            locationIcon.appendChild(locationI);
+
+            const label = document.createElement("span");
+            label.textContent = id;
+
+            link.appendChild(locationIcon);
+            link.appendChild(label);
+
+
+            // Delete button
             const deleteBtn = document.createElement("button");
+
             deleteBtn.className = "button is-danger delete-session";
-            deleteBtn.dataset.id = newId;
+            deleteBtn.dataset.id = id;
+
             deleteBtn.title = "Delete session";
             deleteBtn.setAttribute("aria-label", "Delete session");
-            deleteBtn.innerHTML = `
-                <span class="icon">
-                    <i class="fas fa-trash"></i>
-                </span>
-            `;
+
+            const deleteIcon = document.createElement("span");
+            deleteIcon.className = "icon";
+
+            const trashIcon = document.createElement("i");
+            trashIcon.className = "fas fa-trash";
+
+            deleteIcon.appendChild(trashIcon);
+            deleteBtn.appendChild(deleteIcon);
+
 
             wrapper.appendChild(link);
             wrapper.appendChild(deleteBtn);
 
-            content.appendChild(wrapper);
+            return wrapper;
+        }
+
+
+        // CHECK IF SESSION ALREADY EXISTS
+        function sessionExists(id) {
+
+            return [...content.querySelectorAll(".session-item")]
+                .some(item => item.dataset.sessionId === id);
+        }
+
+
+        // NEW USER CONNECTED
+        socket.on("user-connected", newId => {
+
+            if (sessionExists(newId)) {
+                return;
+            }
+
+            const session = createSession(newId);
+
+            content.appendChild(session);
+
+            updateEmptyMessage();
+
         });
 
-        // Delete session
+
+        // SESSION DELETED FROM SERVER
+        socket.on("target-deleted", deletedId => {
+
+            const session = [...content.querySelectorAll(".session-item")]
+                .find(item => item.dataset.sessionId === deletedId);
+
+            if (session) {
+                session.remove();
+            }
+
+            updateEmptyMessage();
+
+        });
+
+
+        // DELETE SESSION
         content.addEventListener("click", async (e) => {
+
             const btn = e.target.closest(".delete-session");
 
             if (!btn) return;
 
             const id = btn.dataset.id;
 
-            if (!confirm(`Are you sure you want to delete session "${id}"?`)) {
-                return;
-            }
+            // Confirmation
+            const confirmed = confirm(
+                `Are you sure you want to delete session "${id}"?\n\nThis action cannot be undone.`
+            );
 
-            btn.classList.add("is-loading");
+            if (!confirmed) return;
+
+            // Prevent repeated clicks
             btn.disabled = true;
+            btn.classList.add("is-loading");
 
             try {
+
                 const response = await fetch(
                     `/delete?id=${encodeURIComponent(id)}`,
                     {
-                        method: "DELETE"
+                        method: "DELETE",
+                        credentials: "same-origin"
                     }
                 );
 
-                if (!response.ok) {
-                    throw new Error("Failed to delete session");
+                const result = await response.json();
+
+                if (!response.ok || !result.success) {
+
+                    throw new Error(
+                        result.message || "Failed to delete session"
+                    );
+
                 }
 
-                btn.closest(".session-item").remove();
+                // Remove from current dashboard
+                const session = btn.closest(".session-item");
+
+                if (session) {
+                    session.remove();
+                }
+
+                updateEmptyMessage();
+
+                console.log(`Session deleted: ${id}`);
 
             } catch (error) {
-                console.error(error);
-                alert("Could not delete session. Please try again.");
 
-                btn.classList.remove("is-loading");
+                console.error("Delete error:", error);
+
+                alert(
+                    error.message || "Could not delete session. Please try again."
+                );
+
                 btn.disabled = false;
+                btn.classList.remove("is-loading");
+
             }
+
         });
+
+
+        // INITIAL EMPTY MESSAGE CHECK
+        updateEmptyMessage();
+
+
+        // SOCKET CONNECTION STATUS
+        socket.on("connect", () => {
+            console.log("Socket connected:", socket.id);
+        });
+
+        socket.on("disconnect", () => {
+            console.log("Socket disconnected");
+        });
+
+        socket.on("connect_error", error => {
+            console.error("Socket connection error:", error.message);
+        });
+
     </script>
 
 </body>
